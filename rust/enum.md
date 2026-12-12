@@ -25,3 +25,25 @@
 `if`문은 조건문에서 불리언값을 반환해야만 하지만 `match`문은 어떤 타입이든 위치해도 된다.
 
 `match`는 각 타입마다 갈래(`=>`)로 어떤 코드를 실행시킬 것인지 지정한다. 각 갈래는 그 다음 갈래와 쉼표로 구분한다.
+
+### 값을 바인딩하는 패턴
+
+`match` 갈래의 또 다른 유용한 기능은 패턴과 매칭된 값들의 일부분을 바인딩할 수 있다는 것이다. 이 기능 덕분에 열거형의 배리언트로부터 어떤 값들을 추출할 수 있다.
+
+```rust
+enum User_change {
+    Username,
+    Password,
+}
+
+fn user_change(user_change: User_change) -> None {
+    match user_change {
+        User_change::Username => ...,
+        User_change::Password => ...,
+    }
+}
+```
+
+## if let을 사용한 간결한 제어 흐름
+
+`if let` 문법은 하나의 패턴만 매칭시키고 나머지 경우는 무시하도록 값을 처리하는 간결한 방법을 제공한다. 이는 `match` 표현식에 생기는 보일러플레이트 코드를 없앨 수 있게 해주는 문법 설탕이다.
