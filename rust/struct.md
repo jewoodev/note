@@ -15,9 +15,9 @@ struct User {
 ```rust
 let user1 = User {
     active: true,
-    username: jewoo,
-    password: 1004,
-}
+    username: String::from("jewoo"),
+    password: String::from("1004"),
+};
 ```
 
 필드의 이름과 해당 필드에 저장할 값을 키:값 쌍의 형태로 추가해야 한다. 필드 순서는 정의했을 때와 일치하지 않아도 된다.
@@ -30,34 +30,118 @@ let user1 = User {
 
 ```rust
 let user2 = User {
-    email: String::from("yunho@example.com"),
+    username: String::from("yunho"),
     ..user1
 };
 ```
 
 몇 개의 필드의 값만 바꾸고 싶다면 위와 같은 업데이트 문법을 사용할 수 있다. `..user1`은 제일 끝에 적어야 하지만, 다른 필드들은 순서가 상관없다.
 
-이 문법은 대입과 마찬가지로 `=`을 이용한다는 점에 주목하자. 따라서 `user2`를 생성한 후에는 `user1`을 사용할 수 없어질 수 있는데, 필드가 이동하기 때문이다.
+이 예제에서 `user1.active`는 `bool`이라 복사되고, `user1.password`는 `String`이라 소유권이 `user2`로 이동한다. 따라서 `user1` 전체를 다시 사용할 수는 없지만, 이동하지 않은 `user1.username`은 여전히 사용할 수 있다.
 
-## 메서드 문법
+## 함수와 메서드의 차이
 
-기존에 있던 `User` 매개변수를 갖던 메서드는 구조체에 정의된 메서드로 바꿀 수 있다.
+러스트에서 **메서드는 함수의 한 종류다.** 사용자가 활성 상태인지 확인하는 코드를 자유 함수와 메서드로 각각 작성해 보자.
+
+### 자유 함수 (Free Function)
+
+특정 타입에 소속되지 않고 독립적으로 정의한 함수를 자유 함수라고 한다.
+
+```rust
+fn is_active(user: &User) -> bool {
+    user.active
+}
+```
+
+`is_active(&user)`처럼 호출한다. 매개변수로 `User`의 참조를 받더라도 함수 자체는 `User` 타입에 속하지 않는다.
+
+### 연관 함수 (Associated Function)
+
+특정 타입과 연관된 함수를 연관 함수라고 한다. `impl User` 블록 안에 정의한 함수는 모두 `User`의 연관 함수다.
 
 ```rust
 impl User {
-    fn change(&self, username: String, password: String) -> Result {
-        if (!active) return Err("Can not change deactive user.")
-        &self.username = username;
-        &self.password = password;
+    fn new(username: String, password: String) -> Self {
+        Self {
+            active: true,
+            username,
+            password,
+        }
     }
 }
 ```
 
-`User`의 콘텍스트에 함수를 정의하기 위해서 `User`에 대한 `impl` 블록을 만들어야 한다. 이 블록 내의 모든 것은 `User` 타입과 연관된다. 
+여기서 `Self`는 `impl`의 대상인 `User` 타입을 가리킨다. `new`는 인스턴스를 만들 때 관례적으로 붙이는 이름이다. 러스트에서 생성자 역할을 하는 특별한 키워드는 아니다.
 
-`change` 시그니처에서 `user: &User` 대신 `&self`를 사용했다. `&self`는 실제로는 `self: &Self`를 줄인 것이다. `impl` 블록 내에서 `Self`는 `impl` 블록의 대상이 되는 타입의 별칭이다. 메서드는 `Self` 타입의 `self` 라는 이름의 매개변수를 첫 번째 매개변수로 가져야 하는데, 그렇게 해야 매개변수 자리에 적어놓은 `self` 형태의 축약형을 쓸 수 있다. 
+```rust
+let mut user = User::new(String::from("jewoo"), String::from("1004"));
+```
 
-메서드가 `Self`의 인스턴스를 빌려온다는 것을 나타내기 위해 `self` 축약형 앞에 `&`를 계속 붙여둘 필요가 있음에 주목하자. 메서드는 다른 매개변수가 그런 것처럼 `self`의 소유권을 가져올 수도, 지금처럼 `self`를 불변으로 빌려올 수도, 가변으로 빌려올 수도 있다.
+`new`처럼 `self`를 받지 않는 연관 함수는 자바의 정적 메서드처럼 인스턴스 없이 타입 이름으로 호출할 수 있다.
 
-함수 대신 메서드를 사용하는 주된 이유는 메서드 구문을 제공하고 모든 메서드 시그니처 내에 `self` 타입을 반복할 필요가 없다는 것 외에도 코드를 더 조직적으로 만들기 위한 이유가 있다. `User`의 기능과 관련된 코드를 라이브러리 곳곳에서 찾아내는 것보다, 하나의 `impl` 블록 내에 이 타입의 인스턴스로 할 수 있는 모든 것들을 찾아내는 구조가 조직적인 측면에서 더 좋기 때문이다.
+### 메서드 (Method)
 
+**연관 함수 중 첫 번째 매개변수로 `self`를 받는 함수를 메서드라고 한다.** 앞서 작성한 `is_active`를 `User`의 메서드로 옮기면 다음과 같다.
+
+```rust
+impl User {
+    fn is_active(&self) -> bool {
+        self.active
+    }
+}
+```
+
+자바의 인스턴스 메서드에서는 호출 대상인 `this`가 암묵적으로 전달된다. 러스트에서는 메서드를 정의할 때 호출 대상을 `self`로 명시한다. 여기서 `&self`는 `self: &Self`의 축약형이므로 앞서 자유 함수가 받던 `user: &User`와 같은 타입이다.
+
+| 구분 | 정의 예시 | 호출 예시 |
+|---|---|---|
+| 자유 함수 | `fn is_active(user: &User)` | `is_active(&user)` |
+| `self`를 받지 않는 연관 함수 | `impl User` 안의 `fn new(...)` | `User::new(...)` |
+| 메서드 | `impl User` 안의 `fn is_active(&self)` | `user.is_active()` |
+
+### 메서드도 함수처럼 호출할 수 있다
+
+다음 두 표현식은 같은 메서드를 호출한다.
+
+```rust
+user.is_active();
+User::is_active(&user);
+```
+
+점 표기법으로 메서드를 호출하면 러스트는 필요에 따라 호출 대상을 자동으로 역참조하거나 빌린다. 위 예제에서는 `is_active`가 `&self`를 받으므로 러스트가 `user`를 불변으로 빌려 전달한다.
+
+따라서 `User::new(...)`와 `User::is_active(&user)`처럼 둘 다 `::`로 호출하더라도, 정의에서 첫 번째 매개변수로 `self`를 받는 `is_active`만 메서드다.
+
+### 메서드에서 소유권과 가변성 표현하기
+
+`self`를 어떻게 선언하는지 보면 메서드가 호출 대상을 어떻게 사용하는지 알 수 있다.
+
+| 매개변수 | 의미 |
+|---|---|
+| `self` | 값을 소유권과 함께 전달받는다. |
+| `&self` | 값을 불변으로 빌린다. |
+| `&mut self` | 값을 가변으로 빌린다. |
+
+`is_active`는 필드를 읽기만 하므로 `&self`로 충분하다. 반면 사용자 이름과 비밀번호를 변경하는 `change`는 필드에 새 값을 대입해야 하므로 `&mut self`를 사용한다.
+
+```rust
+impl User {
+    fn change(&mut self, username: String, password: String) -> Result<(), &'static str> {
+        if !self.is_active() {
+            return Err("비활성 사용자의 정보는 변경할 수 없습니다.");
+        }
+
+        self.username = username;
+        self.password = password;
+        Ok(())
+    }
+}
+```
+
+```rust
+let result = user.change(String::from("yunho"), String::from("1234"));
+assert_eq!(result, Ok(()));
+assert_eq!(user.username, "yunho");
+```
+
+앞서 `let mut user`로 선언한 이유는 `change`를 호출할 때 `user`를 가변으로 빌려야 하기 때문이다. 호출이 끝나면 빌림도 끝나므로 같은 `user`에서 변경된 이름을 확인할 수 있다.
