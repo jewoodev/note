@@ -49,3 +49,105 @@ fn main() {
 재귀적 타입의 값은 자신 안에 동일한 타입의 또 다른 값을 값을 수 있다. 러스트는 컴파일 타임에 어떤 타입이 얼만큼의 공간을 차지하는지 알아야 해서 이는 문제가 생긴다. 
 재귀적 타입의 값 중첩은 이론적으로 무한히 계속될 수 있어서 그렇다. 박스는 알려진 크기를 갖고 있으므로, 재귀적 타입의 정의에 박스를 집어넣어 가능케 할 수 있다.
 
+## Deref 트레이트로 스마트 포인터를 보통의 참조자처럼 취급하기
+
+### 함수와 메서드를 이용한 암묵적 역참조 강제 변환
+
+`&str`을 매개변수로 받는 함수에 `&String`을 전달해 본 적이 있다면 이미 **역참조 강제 변환(Deref coercion)**을 사용해 본 셈이다.
+
+```rust
+fn hello(name: &str) {
+    println!("Hello, {name}!");
+}
+
+fn main() {
+    let name = String::from("Rust");
+    hello(&name);
+}
+```
+
+`name`의 타입은 `String`이므로 `&name`의 타입은 `&String`이다. 그런데 `hello`가 요구하는 타입은 `&str`이다. 두 타입이 다른데도 어떻게 컴파일이 되는 걸까?
+
+#### `&String`에서 `&str`을 얻는 방법
+
+먼저 위의 `main`에서 타입이 바뀌는 과정을 직접 드러내 보자.
+
+```rust
+use std::ops::Deref;
+
+fn main() {
+    let name = String::from("Rust");
+    let string: &String = &name;
+    let slice: &str = string.deref();
+
+    hello(slice);
+}
+```
+
+`String`은 `Deref<Target = str>`을 구현한다. 여기서 `Target`은 역참조했을 때 접근할 대상의 타입이다. `deref` 메서드는 그 대상의 **참조자**를 반환하므로 `&String`으로부터 `&str`을 얻을 수 있다.
+
+처음 작성한 `hello(&name)`에서도 컴파일러는 함수의 매개변수를 보고 `&str`이 필요하다는 것을 안다. 이때 개발자가 `deref()`를 직접 호출하지 않아도 컴파일러가 `&String`을 `&str`로 변환해 준다. 이를 **역참조 강제 변환**이라고 한다.
+
+#### 스마트 포인터로 한 번 더 감싸면 어떻게 될까?
+
+이번에는 `String`을 직접 만든 스마트 포인터 `MyBox<T>`에 담아 같은 함수에 전달해 보자.
+
+```rust
+use std::ops::Deref;
+
+struct MyBox<T>(T);
+
+impl<T> Deref for MyBox<T> {
+    type Target = T;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+fn hello(name: &str) {
+    println!("Hello, {name}!");
+}
+
+fn main() {
+    let m = MyBox(String::from("Rust"));
+    hello(&m);
+}
+```
+
+`MyBox<T>`의 `deref`는 첫 번째 필드에 담긴 값의 참조자(`&self.0`)를 반환한다. 위 예제에서 `T`는 `String`이므로 `m.deref()`의 반환 타입은 `&String`이다. 여기까지 오면 앞에서 살펴본 예제와 같은 상황이 된다.
+
+```text
+&MyBox<String>
+      │  MyBox<String>의 deref()
+      ▼
+   &String
+      │  String의 deref()
+      ▼
+     &str    ← hello가 요구하는 타입
+```
+
+이처럼 컴파일러는 필요한 참조 타입에 도달하기까지 역참조 강제 변환을 여러 번 적용할 수 있다. `hello(&m)`을 단계별로 풀어 쓰면 다음과 같다.
+
+```rust
+let boxed: &MyBox<String> = &m;
+let string: &String = boxed.deref();
+let slice: &str = string.deref();
+
+hello(slice);
+```
+
+#### 역참조를 했는데 왜 여전히 참조자일까?
+
+`*m`과 `m.deref()`를 구분해 보자. 숫자를 담은 `MyBox`를 사용하면 차이가 잘 드러난다.
+
+```rust
+let m = MyBox(5);
+
+let reference: &i32 = m.deref();
+let value: i32 = *m; // *(m.deref())와 같다.
+```
+
+`m.deref()`는 안에 담긴 숫자의 참조자(`&i32`)를 반환한다. `*m`은 여기서 한 걸음 더 나아가 그 참조자가 가리키는 값에 접근한다.
+
+앞의 `hello`가 원하는 것은 이미 참조자인 `&str`이다. 따라서 두 번째 `deref()`로 얻은 참조자를 그대로 전달하면 된다. 이 과정에서 문자열 데이터는 복사되지 않고 `String`의 소유권도 `MyBox`에 그대로 남는다. 만약 `hello`가 `String`의 소유권을 요구한다면 `hello(&m)`은 컴파일되지 않는다.
