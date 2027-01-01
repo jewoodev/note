@@ -151,3 +151,94 @@ let value: i32 = *m; // *(m.deref())와 같다.
 `m.deref()`는 안에 담긴 숫자의 참조자(`&i32`)를 반환한다. `*m`은 여기서 한 걸음 더 나아가 그 참조자가 가리키는 값에 접근한다.
 
 앞의 `hello`가 원하는 것은 이미 참조자인 `&str`이다. 따라서 두 번째 `deref()`로 얻은 참조자를 그대로 전달하면 된다. 이 과정에서 문자열 데이터는 복사되지 않고 `String`의 소유권도 `MyBox`에 그대로 남는다. 만약 `hello`가 `String`의 소유권을 요구한다면 `hello(&m)`은 컴파일되지 않는다.
+
+### 역참조 강제가 가변성과 상호작용하는 법
+
+앞에서 `MyBox(5)`에 담긴 숫자를 읽어 봤다. 이번에는 그 숫자를 1만큼 증가시켜 보자.
+
+```rust
+fn print_number(number: &i32) {
+    println!("{number}");
+}
+
+fn increment(number: &mut i32) {
+    *number += 1;
+}
+
+fn main() {
+    let mut m = MyBox(5);
+
+    print_number(&m);  // 5
+    increment(&mut m); // 아직은 컴파일 에러가 발생한다.
+}
+```
+
+`m`을 가변 변수로 선언했고 `&mut m`까지 전달했는데 왜 컴파일되지 않을까?
+
+#### 내부 값을 수정하려면 `DerefMut`이 필요하다
+
+`let mut m`으로 선언하면 `m`을 가변으로 빌릴 수 있다. 이렇게 얻은 `&mut m`의 타입은 `&mut MyBox<i32>`이다. 그런데 `increment`가 요구하는 타입은 그 안에 담긴 숫자의 가변 참조자인 `&mut i32`이다.
+
+앞에서 구현한 `deref()`는 `&i32`를 반환하므로 숫자를 읽을 수는 있어도 그 참조자를 통해 숫자를 수정할 수는 없다. 내부 값의 가변 참조자를 얻는 방법은 `DerefMut` 트레이트에 정의한다.
+
+```rust
+use std::ops::DerefMut;
+
+impl<T> DerefMut for MyBox<T> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.0
+    }
+}
+```
+
+`DerefMut`을 구현하려면 먼저 `Deref`를 구현해야 한다. 두 메서드는 같은 대상을 가리키므로 `Deref`에서 정의한 `Target`을 그대로 사용한다.
+
+| 메서드 | `MyBox<i32>`를 빌리는 방법 | 반환 타입 |
+|---|---|---|
+| `deref()` | `&MyBox<i32>` | `&i32` |
+| `deref_mut()` | `&mut MyBox<i32>` | `&mut i32` |
+
+이제 `increment(&mut m)`도 컴파일된다. 이 호출을 직접 풀어 쓰면 `increment(m.deref_mut())`와 같다.
+
+#### 가변 참조자를 넘겨서 읽기만 할 수도 있을까?
+
+이번에는 `m`을 가변으로 한 번 빌린 뒤 같은 참조자 `r`을 두 함수에 번갈아 전달해 보자.
+
+```rust
+fn main() {
+    let mut m = MyBox(5);
+    let r = &mut m;
+
+    print_number(r); // 5
+    increment(r);
+    print_number(r); // 6
+}
+```
+
+첫 번째 호출에서 `r`의 타입은 `&mut MyBox<i32>`이고 `print_number`가 요구하는 타입은 `&i32`이다. 가변으로 빌린 값도 읽을 수 있으므로, `r`을 통해 `MyBox`를 잠시 불변으로 다시 빌려 `deref()`로 숫자의 불변 참조자를 얻을 수 있다. 이 호출에는 `Deref`만 있으면 된다.
+
+이처럼 기존 참조자를 통해 값을 다시 빌리는 것을 **재대여(reborrowing)**라고 한다. `r` 자체의 타입은 여전히 `&mut MyBox<i32>`이다. 위 예제에서는 첫 번째 `print_number` 호출이 끝나면 불변 대여도 끝나므로 다음 줄에서 `r`을 통해 숫자를 수정할 수 있다.
+
+#### 반대로 불변 참조자를 넘겨서 수정할 수는 없을까?
+
+```rust
+let mut m = MyBox(5);
+let a = &m;
+let b = &m;
+
+increment(a);    // 컴파일 에러
+print_number(b);
+```
+
+불변 참조자는 여러 개가 동시에 존재할 수 있다. 만약 `a`를 통해 숫자의 가변 참조자를 얻을 수 있다면, `b`가 같은 숫자를 불변으로 빌리고 있는 동안 그 숫자를 수정할 수 있게 된다. 이는 가변 대여가 그 대상에 대한 독점적인 접근을 보장해야 한다는 규칙에 어긋난다.
+
+그렇다면 `b`를 없애고 `a`만 남기면 가능할까? 이 경우에도 `increment(a)`는 컴파일되지 않는다. **`&T`는 그 값에 대한 독점적인 접근을 보장하지 않기 때문**이다. 수정하려면 처음부터 `increment(&mut m)`처럼 가변으로 빌려야 한다.
+
+지금까지 살펴본 역참조 강제 변환을 정리하면 다음과 같다.
+
+| 전달한 타입 | 함수가 요구하는 타입 | 변환 조건 |
+|---|---|---|
+| `&T` | `&U` | `T: Deref<Target = U>` |
+| `&mut T` | `&mut U` | `T: DerefMut<Target = U>` |
+| `&mut T` | `&U` | `T: Deref<Target = U>` |
+| `&T` | `&mut U` | 변환 불가 |
